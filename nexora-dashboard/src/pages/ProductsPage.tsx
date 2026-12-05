@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Bot, MoreHorizontal, Minus, Pencil, Plus, Search, ShoppingCart, Trash2, TriangleAlert } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import {
@@ -11,6 +11,33 @@ import { cn } from "../lib/utils";
 interface FormState { name: string; brand: string; category: string; price: string; cost: string; stock: string; description: string; features: string }
 const emptyForm: FormState = { name: "", brand: "", category: "Smartphones", price: "", cost: "", stock: "", description: "", features: "" };
 
+type FormErrors = Partial<Record<keyof FormState, string>>;
+const NAME_MAX = 120;
+const CONFIRM_CANCEL_ID = "confirm-delete-product-cancel";
+
+/** Returns field errors for the product form (empty object = valid). */
+function validateProduct(form: FormState, products: Product[], editingId: string | null): FormErrors {
+  const errors: FormErrors = {};
+  const name = form.name.trim();
+  if (!name) errors.name = "Product name is required.";
+  else if (name.length > NAME_MAX) errors.name = `Use ${NAME_MAX} characters or fewer.`;
+  else if (products.some((p) => p.id !== editingId && p.name.trim().toLowerCase() === name.toLowerCase())) {
+    errors.name = "A product with this name already exists.";
+  }
+
+  const price = Number(form.price);
+  if (form.price.trim() === "") errors.price = "Price is required.";
+  else if (!Number.isFinite(price) || price <= 0) errors.price = "Price must be greater than 0.";
+
+  const cost = Number(form.cost);
+  if (form.cost.trim() !== "" && (!Number.isFinite(cost) || cost < 0)) errors.cost = "Cost cannot be negative.";
+
+  const stock = Number(form.stock);
+  if (form.stock.trim() !== "" && (!Number.isInteger(stock) || stock < 0)) errors.stock = "Stock must be a whole number of 0 or more.";
+
+  return errors;
+}
+
 export default function ProductsPage() {
   const [products, setProducts] = useState<Product[]>(initialProducts);
   const [selectedId, setSelectedId] = useState(initialProducts[0].id);
@@ -19,7 +46,18 @@ export default function ProductsPage() {
   const [editing, setEditing] = useState<Product | null>(null);
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState<FormState>(emptyForm);
+  const [showErrors, setShowErrors] = useState(false); // errors appear after the first save attempt
+  const [pendingDelete, setPendingDelete] = useState<Product | null>(null);
+  // When "Delete" is chosen, keep focus in the confirm dialog instead of letting the
+  // dropdown return it to its trigger button.
+  const keepFocusInDialog = useRef(false);
   const { toast, show } = useToast();
+
+  const errors = validateProduct(form, products, editing?.id ?? null);
+  const visibleErrors: FormErrors = showErrors ? errors : {};
+  const priceNum = Number(form.price);
+  const costNum = Number(form.cost);
+  const negativeMargin = priceNum > 0 && form.cost.trim() !== "" && costNum > priceNum;
 
   const categories = useMemo(() => ["All", ...Array.from(new Set(products.map((p) => p.category)))], [products]);
   const visible = products.filter(
@@ -32,15 +70,19 @@ export default function ProductsPage() {
   const setStock = (id: string, delta: number) =>
     setProducts((prev) => prev.map((p) => (p.id === id ? { ...p, stock: Math.max(0, p.stock + delta) } : p)));
 
-  const openNew = () => { setEditing(null); setForm(emptyForm); setOpen(true); };
+  const openNew = () => { setEditing(null); setForm(emptyForm); setShowErrors(false); setOpen(true); };
   const openEdit = (p: Product) => {
     setEditing(p);
     setForm({ name: p.name, brand: p.brand, category: p.category, price: String(p.price), cost: String(p.cost), stock: String(p.stock), description: p.description, features: p.features.join(", ") });
+    setShowErrors(false);
     setOpen(true);
   };
 
   const save = () => {
-    if (!form.name.trim() || !form.price) return show("Name and price are required");
+    if (Object.keys(errors).length > 0) {
+      setShowErrors(true);
+      return show("Please fix the highlighted fields");
+    }
     const data = {
       name: form.name.trim(), brand: form.brand.trim() || "Generic", category: form.category,
       price: Number(form.price) || 0, cost: Number(form.cost) || 0, stock: Number(form.stock) || 0,
@@ -58,19 +100,38 @@ export default function ProductsPage() {
     setOpen(false);
   };
 
-  const remove = (p: Product) => { setProducts((prev) => prev.filter((x) => x.id !== p.id)); show(`${p.name} deleted`); };
+  const confirmDelete = () => {
+    if (!pendingDelete) return;
+    const p = pendingDelete;
+    setProducts((prev) => prev.filter((x) => x.id !== p.id));
+    setPendingDelete(null);
+    show(`${p.name} deleted`);
+  };
   const sale = (p: Product) => {
     if (p.stock < 2) return show(`Not enough stock for ${p.name}`);
     setStock(p.id, -2);
     show(`Order placed: ${p.name} stock ${p.stock} → ${p.stock - 2}`);
   };
 
-  const field = (label: string, key: keyof FormState, type = "text") => (
-    <label className="block text-sm">
-      <span className="mb-1.5 block text-slate-400">{label}</span>
-      <input type={type} value={form[key]} onChange={(e) => setForm((f) => ({ ...f, [key]: e.target.value }))} className={inputCls} />
-    </label>
-  );
+  const field = (label: string, key: keyof FormState, type = "text", extra: { min?: number; step?: string; maxLength?: number } = {}) => {
+    const error = visibleErrors[key];
+    const errorId = `product-${key}-error`;
+    return (
+      <label className="block text-sm">
+        <span className="mb-1.5 block text-slate-400">{label}</span>
+        <input
+          type={type}
+          value={form[key]}
+          onChange={(e) => setForm((f) => ({ ...f, [key]: e.target.value }))}
+          aria-invalid={Boolean(error)}
+          aria-describedby={error ? errorId : undefined}
+          className={cn(inputCls, error && "border-red-500/60 focus:border-red-500/70 focus:ring-red-500/20")}
+          {...extra}
+        />
+        {error && <span id={errorId} className="mt-1 block text-xs text-red-400">{error}</span>}
+      </label>
+    );
+  };
 
   return (
     <PageContainer>
@@ -134,10 +195,21 @@ export default function ProductsPage() {
                           <DropdownMenuTrigger asChild>
                             <button className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-800 hover:text-slate-100"><MoreHorizontal className="h-4 w-4" /></button>
                           </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end" className="w-48">
+                          <DropdownMenuContent
+                            align="end"
+                            className="w-48"
+                            onCloseAutoFocus={(e) => {
+                              if (keepFocusInDialog.current) {
+                                e.preventDefault();
+                                keepFocusInDialog.current = false;
+                                // Safe default for a destructive dialog: focus "Cancel".
+                                requestAnimationFrame(() => document.getElementById(CONFIRM_CANCEL_ID)?.focus());
+                              }
+                            }}
+                          >
                             <DropdownMenuItem className="gap-2" onSelect={() => openEdit(p)}><Pencil className="h-4 w-4" />Edit</DropdownMenuItem>
                             <DropdownMenuItem className="gap-2" onSelect={() => sale(p)}><ShoppingCart className="h-4 w-4" />Simulate order (−2)</DropdownMenuItem>
-                            <DropdownMenuItem className="gap-2 text-red-400" onSelect={() => remove(p)}><Trash2 className="h-4 w-4" />Delete</DropdownMenuItem>
+                            <DropdownMenuItem className="gap-2 text-red-400" onSelect={() => { keepFocusInDialog.current = true; setPendingDelete(p); }}><Trash2 className="h-4 w-4" />Delete</DropdownMenuItem>
                           </DropdownMenuContent>
                         </DropdownMenu>
                       </td>
@@ -174,7 +246,7 @@ export default function ProductsPage() {
 
       <Modal open={open} onClose={() => setOpen(false)} title={editing ? "Edit product" : "Add product"}>
         <div className="grid gap-4 sm:grid-cols-2">
-          <div className="sm:col-span-2">{field("Product name", "name")}</div>
+          <div className="sm:col-span-2">{field("Product name", "name", "text", { maxLength: NAME_MAX })}</div>
           {field("Brand", "brand")}
           <label className="block text-sm">
             <span className="mb-1.5 block text-slate-400">Category</span>
@@ -182,9 +254,15 @@ export default function ProductsPage() {
               {["Smartphones", "Audio", "Accessories", "Laptops", "Other"].map((c) => <option key={c}>{c}</option>)}
             </select>
           </label>
-          {field("Price (Rs.)", "price", "number")}
-          {field("Cost (Rs.)", "cost", "number")}
-          {field("Stock", "stock", "number")}
+          {field("Price (Rs.)", "price", "number", { min: 0, step: "0.01" })}
+          {field("Cost (Rs.)", "cost", "number", { min: 0, step: "0.01" })}
+          {field("Stock", "stock", "number", { min: 0, step: "1" })}
+          {negativeMargin && (
+            <p role="status" className="flex items-start gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200 sm:col-span-2">
+              <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400" />
+              Cost is higher than the selling price, so this product will sell at a loss.
+            </p>
+          )}
           <div className="sm:col-span-2">{field("Features (comma separated)", "features")}</div>
           <label className="block text-sm sm:col-span-2">
             <span className="mb-1.5 block text-slate-400">Description</span>
@@ -194,6 +272,17 @@ export default function ProductsPage() {
         <div className="mt-6 flex justify-end gap-2">
           <Button variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>
           <Button onClick={save}>{editing ? "Save changes" : "Add product"}</Button>
+        </div>
+      </Modal>
+
+      <Modal open={pendingDelete !== null} onClose={() => setPendingDelete(null)} title="Delete product?">
+        <p className="text-sm text-slate-300">
+          <span className="font-medium text-slate-100">{pendingDelete?.name}</span> will be removed from the catalogue
+          and the AI agent will no longer offer it. This cannot be undone.
+        </p>
+        <div className="mt-6 flex justify-end gap-2">
+          <Button id={CONFIRM_CANCEL_ID} variant="ghost" onClick={() => setPendingDelete(null)}>Cancel</Button>
+          <Button variant="danger" onClick={confirmDelete}><Trash2 className="h-4 w-4" />Delete</Button>
         </div>
       </Modal>
       {toast}
