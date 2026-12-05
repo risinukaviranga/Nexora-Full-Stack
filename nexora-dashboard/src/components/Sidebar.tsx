@@ -1,7 +1,8 @@
-import { useState } from "react";
 import { ChevronsLeft, ChevronsRight, LogOut, Settings } from "lucide-react";
 import { cn } from "../lib/utils";
 import { navItems } from "../data/mock";
+import { logout, type NexoraUser } from "../lib/api";
+import { initials } from "./ui-kit";
 import type { PageId } from "../types";
 
 const AVAILABLE: PageId[] = ["dashboard", "inbox", "ai-agent", "crm", "products", "orders", "marketing", "seo", "analytics"];
@@ -9,10 +10,19 @@ const AVAILABLE: PageId[] = ["dashboard", "inbox", "ai-agent", "crm", "products"
 interface SidebarProps {
   page: PageId;
   onNavigate: (page: PageId) => void;
+  user: NexoraUser;
+  collapsed: boolean;
+  onToggleCollapsed: () => void;
 }
 
-export default function Sidebar({ page, onNavigate }: SidebarProps) {
-  const [collapsed, setCollapsed] = useState(false);
+// "support_agent" -> "Support agent"
+const roleLabel = (role: string) => {
+  const text = role.replace(/_/g, " ").trim();
+  return text ? text[0].toUpperCase() + text.slice(1) : "Member";
+};
+
+export default function Sidebar({ page, onNavigate, user, collapsed, onToggleCollapsed }: SidebarProps) {
+  const profileLine = `${user.business_name} · ${roleLabel(user.role)}`;
 
   return (
     <aside
@@ -70,7 +80,9 @@ export default function Sidebar({ page, onNavigate }: SidebarProps) {
 
       {/* Collapse toggle */}
       <button
-        onClick={() => setCollapsed((c) => !c)}
+        onClick={onToggleCollapsed}
+        aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+        aria-expanded={!collapsed}
         className="mx-3 mb-2 flex items-center justify-center gap-2 rounded-xl border border-white/10 py-2 text-xs text-slate-400 transition hover:border-indigo-500/50 hover:text-slate-100 active:scale-[0.98]"
       >
         {collapsed ? <ChevronsRight className="h-4 w-4" /> : <><ChevronsLeft className="h-4 w-4" /> Collapse</>}
@@ -78,17 +90,36 @@ export default function Sidebar({ page, onNavigate }: SidebarProps) {
 
       {/* Profile */}
       <div className="flex items-center gap-3 border-t border-white/10 p-3">
-        <div className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-gradient-to-br from-orange-400 to-rose-500 text-xs font-bold text-slate-950">
-          BO
+        <div
+          title={collapsed ? `${user.name}\n${profileLine}` : undefined}
+          className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-gradient-to-br from-orange-400 to-rose-500 text-xs font-bold uppercase text-slate-950"
+        >
+          {initials(user.name) || "?"}
         </div>
         {!collapsed && (
           <>
             <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-medium text-slate-100">Business Owner</p>
-              <p className="truncate text-xs text-slate-500">Tenant · SHOP001</p>
+              <p className="truncate text-sm font-medium text-slate-100" title={user.email}>{user.name}</p>
+              <p className="truncate text-xs text-slate-500" title={profileLine}>{profileLine}</p>
             </div>
-            <Settings className="h-4 w-4 text-slate-500 transition hover:text-slate-200" />
-            <LogOut className="h-4 w-4 text-slate-500 transition hover:text-rose-400" />
+            <button
+              type="button"
+              disabled
+              title="Settings (coming soon)"
+              aria-label="Settings (coming soon)"
+              className="rounded-lg p-1 text-slate-600 disabled:cursor-not-allowed"
+            >
+              <Settings className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={logout}
+              title="Sign out"
+              aria-label="Sign out"
+              className="rounded-lg p-1 text-slate-500 transition hover:bg-slate-800/60 hover:text-rose-400"
+            >
+              <LogOut className="h-4 w-4" />
+            </button>
           </>
         )}
       </div>
