@@ -2,6 +2,7 @@ import uuid
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import func
 from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 
@@ -37,6 +38,17 @@ def list_contacts(q: Optional[str] = None, tag: Optional[str] = None, ctx: Ctx =
             select(m.SegmentMember.customer_id)
             .join(m.Segment, m.Segment.id == m.SegmentMember.segment_id).where(m.Segment.name == tag)))
     return contact_views(ctx.db, list(ctx.db.scalars(stmt)))
+
+
+@router.get("/stats")
+def contact_stats(ctx: Ctx = Depends(get_ctx)):
+    """Return contact totals for the authenticated store."""
+    total, with_email, with_phone = ctx.db.execute(
+        select(func.count(m.Customer.id), func.count(func.nullif(m.Customer.email, "")),
+               func.count(func.nullif(m.Customer.phone, "")))
+        .where(m.Customer.store_id == ctx.store_id)
+    ).one()
+    return {"total": total, "with_email": with_email, "with_phone": with_phone}
 
 
 @router.post("", response_model=schemas.ContactOut, status_code=201)

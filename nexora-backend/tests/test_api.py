@@ -72,6 +72,12 @@ with TestClient(app) as c:
     assert upd["name"] == "Test U2" and upd["tags"] == ["beta"]
     assert c.delete(f"/api/contacts/{new['id']}", headers=h).status_code == 204
     assert c.delete(f"/api/contacts/{people[0]['id']}", headers=h).status_code == 409   # has orders
+    stats = c.get("/api/contacts/stats", headers=h)
+    assert stats.status_code == 200, stats.text
+    assert stats.json() == {"total": len(people),
+                            "with_email": sum(bool(p["email"]) for p in people),
+                            "with_phone": sum(bool(p["phone"]) for p in people)}
+    assert c.get("/api/contacts/stats").status_code == 401
     print("contacts ok")
 
     # ---------------- finance
