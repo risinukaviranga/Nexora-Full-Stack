@@ -21,8 +21,16 @@ export default function ConversationList({ conversations, activeId, onSelect }: 
   const visible = useMemo(
     () =>
       conversations.filter((c) => {
+        const normalizedQuery = query.trim().toLowerCase();
+        const searchableText = [
+          c.customer.name,
+          c.customer.email ?? "",
+          c.customer.phone ?? "",
+          c.channel,
+          ...c.messages.map((message) => message.text),
+        ].join(" ").toLowerCase();
         const matchesFilter = filter === "all" || c.mode === filter;
-        const matchesQuery = c.customer.name.toLowerCase().includes(query.toLowerCase());
+        const matchesQuery = !normalizedQuery || searchableText.includes(normalizedQuery);
         return matchesFilter && matchesQuery;
       }),
     [conversations, filter, query],
@@ -43,7 +51,7 @@ export default function ConversationList({ conversations, activeId, onSelect }: 
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search customers…"
+            placeholder="Search name, channel, email or message…"
             className="h-9 w-full rounded-lg border border-white/10 bg-slate-950/50 pl-9 pr-3 text-sm text-slate-100 placeholder:text-slate-500 outline-none transition focus:border-indigo-500/60"
           />
         </div>

@@ -10,7 +10,7 @@ const uid = () => Math.random().toString(36).slice(2, 10);
 
 export default function ChatPage() {
   const [conversations, setConversations] = useState<Conversation[]>(initialConversations);
-  const [activeId, setActiveId] = useState<string>(initialConversations[0].id);
+  const [activeId, setActiveId] = useState<string>(initialConversations[0]?.id ?? "");
   const [typingId, setTypingId] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
 
@@ -29,6 +29,7 @@ export default function ChatPage() {
   };
 
   const handleSend = (text: string) => {
+    if (!active) return;
     const id = active.id;
     setDraft("");
 
@@ -62,18 +63,46 @@ export default function ChatPage() {
   };
 
   const takeOver = () => {
+    if (!active) return;
     update(active.id, (c) => ({ ...c, mode: "human" }));
     append(active.id, { id: uid(), sender: "system", text: "You took over this conversation", time: now() });
   };
 
   const handBack = () => {
+    if (!active) return;
     update(active.id, (c) => ({ ...c, mode: "ai" }));
     append(active.id, { id: uid(), sender: "system", text: "Conversation handed back to the AI agent", time: now() });
   };
 
+  if (!active) {
+    return (
+      <main className="grid min-h-[60vh] place-items-center p-6 text-center">
+        <div>
+          <h2 className="text-lg font-semibold text-slate-100">No conversations yet</h2>
+          <p className="mt-1 text-sm text-slate-400">New customer messages will appear here.</p>
+        </div>
+      </main>
+    );
+  }
+
   return (
-    <main className="h-[calc(100vh-4rem)] p-4">
-      <div className="grid h-full gap-4 md:grid-cols-[320px_minmax(0,1fr)] xl:grid-cols-[320px_minmax(0,1fr)_300px]">
+    <main className="flex h-[calc(100vh-4rem)] flex-col gap-3 p-4">
+      <label className="space-y-1 md:hidden">
+        <span className="text-xs font-medium text-slate-400">Select conversation</span>
+        <select
+          value={active.id}
+          onChange={(event) => select(event.target.value)}
+          className="h-10 w-full rounded-xl border border-white/10 bg-slate-900 px-3 text-sm text-slate-100 outline-none focus:border-indigo-500/60"
+        >
+          {conversations.map((conversation) => (
+            <option key={conversation.id} value={conversation.id}>
+              {conversation.customer.name} · {conversation.channel}
+            </option>
+          ))}
+        </select>
+      </label>
+
+      <div className="grid min-h-0 flex-1 gap-4 md:grid-cols-[320px_minmax(0,1fr)] xl:grid-cols-[320px_minmax(0,1fr)_300px]">
         <ConversationList conversations={conversations} activeId={active.id} onSelect={select} />
         <ChatWindow
           conversation={active}
